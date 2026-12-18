@@ -1,0 +1,6 @@
+# flash1214-compact 的插入行：安装在 profile 顶层，对所有会话可见；
+# 是否生效由插件按模型限制与会话开关判断。
+- insert:
+    - id: flash1214-compact
+      name: dsh-flash1214-compact
+      config: {}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Flash 1214 token saver",
+    "description": "Standalone token saver: the AI decides when to compress context and what to keep, with step reminders and one long-term memory md per session. Limited to DeepSeek Flash 1214 by default; the limit can be lifted, each session can turn it off, and turning it off keeps existing data."
+  }
+}

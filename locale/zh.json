@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Flash 1214 省 token",
+    "description": "独立省 token 插件：由 AI 决定何时压缩上下文、强调哪些内容；每步督促压缩，每会话一份长期记忆 md。默认只对 DeepSeek Flash 1214 生效，可解除模型限制，可按会话开关，关闭不删数据。"
+  }
+}
