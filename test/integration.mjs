@@ -193,7 +193,8 @@ async function main() {
   );
   assert.ok(oldDecision.messages.some((m) => m.source?.kind === 'flash1214-compact' && m.source?.reminder === 'step'), 'reminds without modelSelection in the payload');
 
-  // A different model routed in the session is blocked even when the host has no when/modelSelection.
+  // Old hosts do no model identification: even a session whose last assistant source says
+  // another model is handled (no modelSelection => no model gate, no tool hiding).
   const otherCtx = makeCtx();
   apply(otherCtx.ctx, { dataDir: mkdtempSync(join(tmpdir(), 'flash1214-other-')), models: ['deepseek-flash'], restrictModels: true });
   const otherSession = makeSession('session-other-model');
@@ -205,8 +206,7 @@ async function main() {
     { agent: otherAgent, step: 2, messages: [] },
     async () => ({ kind: 'enter', messages: [] }),
   );
-  assert.equal(otherDecision.messages.length, 0, 'another model is not gated in on an old host');
-  await assert.rejects(otherCtx.registeredTools[0].definition.execute({ summary: 'x' }, { agent: otherAgent }), /当前模型不在/);
+  assert.ok(otherDecision.messages.some((m) => m.source?.kind === 'flash1214-compact' && m.source?.reminder === 'step'), 'no model identification on an old host');
 
   console.log('integration test OK');
 }

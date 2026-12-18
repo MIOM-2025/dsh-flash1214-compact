@@ -27,7 +27,7 @@
    ```bash
    dsh plugin --profile web add ./dsh-flash1214-compact
    # 也可以先生成 tgz 再安装：cd dsh-flash1214-compact && npm pack
-   # dsh plugin --profile web add ./dsh-flash1214-compact-0.1.0.tgz
+   # dsh plugin --profile web add ./dsh-flash1214-compact-0.1.1.tgz
    ```
 3. 重启 DSH 后生效。
 
@@ -40,7 +40,7 @@
 | DSH 版本 | 状态 | 说明 |
 | --- | --- | --- |
 | 0.2.2-rc.1 | 实测通过 | 虚拟 DSH 实机跑过：压缩成功并写入长期记忆 md、每步/结束提醒、`/flash1214 on|off|status`。 |
-| 0.2.0-rc.2 | 兼容（包级测试通过，未实机跑） | 该版本没有 `tools.register` 的 `when` 选项，pre-step / 工具条件里也没有 `modelSelection`。插件改为从会话最近一条 `assistant/message` 的 `source` 推导模型，并在工具执行时做模型门控；工具在非 1214 模型上仍会显示，但执行会被拒绝。集成测试已用官方 0.2.0-rc.2 的 `dsh-llm` / `dsh-tools` / `dsh-compaction` 包跑通。 |
+| 0.2.0-rc.2 | 兼容（简化版；包级测试通过，未实机跑） | 该版本没有 `tools.register` 的 `when` 选项，pre-step / 工具条件里也没有 `modelSelection`。因此**旧版不做模型识别、不做工具隐藏**：不按模型限制（视为允许），工具始终显示（会话开关仍在工具执行时生效）。压缩、长期记忆、每步/结束提醒、`/flash1214` 命令可用。集成测试已用官方 0.2.0-rc.2 的 `dsh-llm` / `dsh-tools` / `dsh-compaction` 包跑通。 |
 | 其他版本 | 未验证 | 接口可能有差异，未做保障。 |
 
 ## 配置（profile 补丁里 `id: flash1214-compact` 的 `config`）
