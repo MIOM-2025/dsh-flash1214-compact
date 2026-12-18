@@ -174,6 +174,40 @@ async function main() {
   const unlockTool = unlocked.registeredTools[0];
   assert.equal(unlockTool.options.when({ agent, modelSelection: { provider: 'x', model: 'other-model' } }), true);
 
+  // DSH 0.2.0-rc.2 style: no modelSelection in the payload, no when-condition support.
+  const oldCtx = makeCtx();
+  apply(oldCtx.ctx, { dataDir: mkdtempSync(join(tmpdir(), 'flash1214-old-')), models: ['deepseek-flash'], restrictModels: true });
+  const oldSession = makeSession('session-old-host');
+  oldSession.add('system/message', {});
+  oldSession.add('user/message', userText('do work', { kind: 'user' }));
+  oldSession.add('assistant/message', { message: { content: [{ type: 'text', text: 'first step' }], source: { provider: 'deepseek-account', model: 'deepseek-flash' } } });
+  oldSession.add('assistant/message', { message: { content: [toolCall('call-old', 'run_code')], source: { provider: 'deepseek-account', model: 'deepseek-flash' } } });
+  const oldAgent = { session: oldSession, steer: async () => {} };
+  const oldTool = oldCtx.registeredTools[0];
+  const oldResult = await oldTool.definition.execute({ summary: '老宿主摘要' }, { agent: oldAgent });
+  assert.equal(oldResult.status, 'compressed');
+  oldSession.add('tool/result', toolResult('call-old'));
+  const oldDecision = await oldCtx.handlers.get('agent/pre-step')[0](
+    { agent: oldAgent, step: 2, messages: [] },
+    async () => ({ kind: 'enter', messages: [] }),
+  );
+  assert.ok(oldDecision.messages.some((m) => m.source?.kind === 'flash1214-compact' && m.source?.reminder === 'step'), 'reminds without modelSelection in the payload');
+
+  // A different model routed in the session is blocked even when the host has no when/modelSelection.
+  const otherCtx = makeCtx();
+  apply(otherCtx.ctx, { dataDir: mkdtempSync(join(tmpdir(), 'flash1214-other-')), models: ['deepseek-flash'], restrictModels: true });
+  const otherSession = makeSession('session-other-model');
+  otherSession.add('system/message', {});
+  otherSession.add('user/message', userText('hi', { kind: 'user' }));
+  otherSession.add('assistant/message', { message: { content: [{ type: 'text', text: 'x' }], source: { provider: 'deepseek-account', model: 'deepseek-pro' } } });
+  const otherAgent = { session: otherSession, steer: async () => {} };
+  const otherDecision = await otherCtx.handlers.get('agent/pre-step')[0](
+    { agent: otherAgent, step: 2, messages: [] },
+    async () => ({ kind: 'enter', messages: [] }),
+  );
+  assert.equal(otherDecision.messages.length, 0, 'another model is not gated in on an old host');
+  await assert.rejects(otherCtx.registeredTools[0].definition.execute({ summary: 'x' }, { agent: otherAgent }), /当前模型不在/);
+
   console.log('integration test OK');
 }
 
