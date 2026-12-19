@@ -95,6 +95,9 @@ test('context text states the soft target and AI-owned decisions', () => {
   assert.match(text, /25%/);
   assert.match(text, /软目标，不是硬上限/);
   assert.match(text, /由你判断/);
+  assert.match(text, /任务路线/);
+  assert.match(text, /memory-history/);
+  assert.match(text, /history: "list"/);
 });
 
 test('plugin reminders are not counted as new work', () => {
@@ -147,12 +150,30 @@ test('step reminder frequency: not too soon, never too late', () => {
   assert.equal(core.shouldRemindStep({ step: 3, lastCompactStep: 0, ratio: null, thresholdRatio: 0.25, minStepsBetweenCompactions: 2 }), true);
 });
 
+const ROUTE = '\n\n## [10] 任务路线\n- 目标：完成测试\n- 已完成：\n  - step 1：做了初始化\n- 下一步：写测试\n- 未来计划：发布 v0.1.3\n';
+
 test('memory validation enforces levels 1-10, rejects 0 and oversized md', () => {
-  assert.equal(core.validateMemory('## [10] 目标\n- 不能忘', 100), '');
-  assert.equal(core.validateMemory('## [1] minor\nx', 100), '');
-  assert.match(core.validateMemory('## [0] gone\nx', 100), /0 级/);
-  assert.match(core.validateMemory('## 无等级\nx', 100), /1-10/);
-  assert.match(core.validateMemory('## [10] a\n' + 'x'.repeat(120), 100), /过长/);
+  assert.equal(core.validateMemory('## [10] 目标\n- 不能忘' + ROUTE, 400), '');
+  assert.equal(core.validateMemory('## [1] minor\nx' + ROUTE, 400), '');
+  assert.match(core.validateMemory('## [0] gone\nx' + ROUTE, 100), /0 级/);
+  assert.match(core.validateMemory('## 无等级\nx' + ROUTE, 100), /1-10/);
+  assert.match(core.validateMemory('## [10] a\n' + 'x'.repeat(120) + ROUTE, 100), /过长/);
+});
+
+test('memory validation requires the fixed route section with done/next/future', () => {
+  assert.match(core.validateMemory('## [10] 目标\n- 不能忘', 400), /任务路线/);
+  assert.match(core.validateMemory('## [10] 任务路线\n- 目标：完成', 400), /已完成/);
+  assert.match(core.validateMemory('## [10] 任务路线\n- 已完成：\n  - step 1：做了\n- 下一步：x', 400), /未来计划/);
+  assert.equal(core.validateMemory('## [10] 任务路线\n- 已完成：\n  - step 1：做了\n- 下一步：x\n- 未来计划：y', 400), '');
+});
+
+test('memory header carries the route template and history filenames are ordered', () => {
+  const head = core.memoryHeader('session-1', '2026-12-19T00:00:00.000Z');
+  assert.match(head, /任务路线/);
+  assert.match(head, /已完成/);
+  assert.match(head, /step N：一句话/);
+  assert.equal(core.memoryHistoryFilename(3, '2026-12-19T08:00:00.000Z'), 'step-0003-2026-12-19T08-00-00-000Z.md');
+  assert.equal(core.memoryHistoryFilename(12, '2026-12-19T08:00:00.000Z'), 'step-0012-2026-12-19T08-00-00-000Z.md');
 });
 
 test('frequency and memory-size defaults', () => {

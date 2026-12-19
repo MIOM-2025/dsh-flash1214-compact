@@ -143,13 +143,22 @@ async function main() {
   session.add('user/message', userText('本轮工作即将结束：提醒压缩', { kind: 'flash1214-compact', form: 'notice', reminder: 'turn-end' }));
   session.add('user/message', userText('本步完成：提醒', { kind: 'flash1214-compact', form: 'notice', reminder: 'step' }));
   session.add('assistant/message', assistant([toolCall('call-4', 'run_code')]));
-  const second = await tool.definition.execute({ summary: '第二轮摘要', memory: '## [10] 绝不能忘\n- 第二轮目标\n\n## [4] 次要\n- 细节' }, { agent });
+  const second = await tool.definition.execute({ summary: '第二轮摘要', memory: '## [10] 绝不能忘\n- 第二轮目标\n\n## [10] 任务路线\n- 已完成：\n  - step 1：第一轮\n  - step 2：第二轮\n- 下一步：验证\n- 未来计划：发布\n\n## [4] 次要\n- 细节' }, { agent });
   assert.equal(second.status, 'compressed');
   assert.ok(session.surface.nodes.includes(checkpointSeq), 'the first checkpoint stays (no rewrite of the frozen prefix)');
   const checkpoints = session.surface.nodes.filter((seq) => session.eventAt(seq).data?.source?.checkpoint === true);
   assert.equal(checkpoints.length, 2, 'a new checkpoint is added in place of later history');
   assert.match(readFileSync(memoryFile, 'utf8'), /第二轮目标/);
   assert.match(readFileSync(memoryFile, 'utf8'), /## \[10\] 绝不能忘/);
+  assert.match(readFileSync(memoryFile, 'utf8'), /## \[10\] 任务路线/);
+  assert.ok(second.backupFile && existsSync(second.backupFile), 'old memory md is backed up before rewrite');
+  assert.match(readFileSync(second.backupFile, 'utf8'), /目标=测试/, 'backup holds the previous version');
+  const historyList = await memTool.definition.execute({ history: 'list' }, { agent });
+  assert.match(historyList.content, /step-000\d-/);
+  const historyName = historyList.content.split('\n')[0];
+  const historyRead = await memTool.definition.execute({ history: historyName }, { agent });
+  assert.match(historyRead.content, /目标=测试/);
+  await assert.rejects(memTool.definition.execute({ history: '../x.md' }, { agent }), /不能带路径/);
 
   // Runtime context names the memory file.
   const contextText = contexts[0].text({ agent, modelSelection: FLASH });
