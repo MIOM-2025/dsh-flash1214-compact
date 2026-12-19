@@ -7,11 +7,11 @@
 
 ## 做什么
 
-- **AI 决定压缩**：工具 `flash1214_compact(summary)` 由 AI 判断何时调用、摘要里强调哪些内容。插件把较早的上下文替换成这段摘要（原事件仍留在会话日志中），并把摘要追加进本会话的长期记忆 md。
-- **每步督促**：每完成一步，在下一步模型请求里附一条很短的提醒，督促 AI 评估是否压缩。
-- **完成提醒**：回合结束前，若还有未压缩的工具工作，提醒 AI 先压缩再收尾；同一份工作只提醒一次。
+- **每步可压，AI 决定**：工具 `flash1214_compact(summary, memory)` 每完成一步都可以调用（不必等整个任务结束），把较早的上下文替换成一段交接摘要（原事件仍留在会话日志中），让下一步更专注。什么时候压、强调什么由 AI 决定。
+- **频率适中**：每完成一步提醒一次评估；默认压缩后的下一步不提醒（`minStepsBetweenCompactions`，默认 2），但上下文接近 25% 软目标时仍会提醒——别太频繁，也别等太满。换阶段、旧细节不再需要、接近 25% 时最合适。
+- **完成兜底**：回合结束前，若还有未压缩的工具工作，提醒 AI 先压缩再收尾；同一份工作只提醒一次。
+- **长期记忆 md（每会话一份）**：条目带重要等级，写作 `## [10] 标题` / `## [3] 标题`（1–10，10=绝对不能遗忘，1=几乎可忽略）；**0 级=直接遗忘，必须从 md 删除、不写入**。每次压缩前先调用 `flash1214_memory` 读整份 md，审核整个 md：删掉过远/不重要的条目、更新等级、补充重要记忆，再把重写后的整份 md 传给 `flash1214_compact` 的 `memory` 参数。**summary 不复述 md 里已有的条目**，避免重复把上下文和文件撑大；md 有大小上限（`maxMemoryChars`，默认 8000 字符），超了要先清理。
 - **25% 是软目标**：只用于提醒与说明，不是硬上限；任务大时可以超过。
-- **每会话一份长期记忆 md**：新会话与已创建的旧会话都能用（按会话 id 懒创建，不重建会话）。
 - **会话开关**：`/flash1214 on | off | status`；关闭不删除已有记忆与记录。
 - **模型限制可解除**：默认只对 1214（`deepseek-flash`）生效；`restrictModels: false` 放开到其他模型。
 
@@ -27,7 +27,11 @@
    ```bash
    dsh plugin --profile web add ./dsh-flash1214-compact
    # 也可以先生成 tgz 再安装：cd dsh-flash1214-compact && npm pack
-   # dsh plugin --profile web add ./dsh-flash1214-compact-0.1.1.tgz
+   # dsh plugin --profile web add ./dsh-flash1214-compact-0.1.2.tgz
+   ```
+   或者不 clone，一条命令直接装 Release 里的 tgz（需要 pnpm）：
+   ```bash
+   dsh plugin --profile web add https://github.com/MIOM-2025/dsh-flash1214-compact/releases/download/v0.1.2/dsh-flash1214-compact-0.1.2.tgz
    ```
 3. 重启 DSH 后生效。
 
@@ -54,6 +58,8 @@
 | `remindEveryStep` | `true` | 每步后督促 AI 评估压缩 |
 | `remindOnTurnEnd` | `true` | 回合结束前督促压缩未压缩的工作 |
 | `maxSummaryChars` | `12000` | 单次摘要最大字符数 |
+| `minStepsBetweenCompactions` | `2` | 两次压缩至少间隔的步数；压缩后的下一步不提醒，接近软目标时仍提醒 |
+| `maxMemoryChars` | `8000` | 长期记忆 md 最大字符数；超过时要求先清理再写 |
 | `dataDir` | `''` | 状态与记忆目录；留空用 `<DSH_HOME 或 ~/.dsh>/flash1214-compact` |
 
 示例：
@@ -68,8 +74,8 @@
 
 ## 数据文件
 
-- 长期记忆：`<dataDir>/memory/<会话id>.md`（首次压缩时创建，之后每次压缩追加摘要）
-- 会话状态：`<dataDir>/sessions/<会话id>.json`（`enabled`、回合结束提醒去重键）
+- 长期记忆：`<dataDir>/memory/<会话id>.md`（首次压缩时创建；之后每次压缩由 AI 读整份 md 并重写：条目 `## [1-10] 标题`，0 级删除不写入）
+- 会话状态：`<dataDir>/sessions/<会话id>.json`（`enabled`、回合计去重键、`lastCompactStep` 等）
 - 默认 `<dataDir>` = `<DSH_HOME 或 ~/.dsh>/flash1214-compact`
 
 ## 工作方式与边界
@@ -81,6 +87,7 @@
 - 若宿主提供 `tokenMeter`：压缩前校验摘要估算 token 小于被压缩范围，过大则拒绝；并据此显示上下文占用。
 - 模型判断依据本步骤的 `modelSelection`（provider/model）。官方说明 API 调用方式不变、模型统一切到 1214，所以模型名里通常没有 1214。
 - 缺少 `tokenMeter` 时仍可压缩，只是不显示占用比例、25% 仍作为文字提醒。
+- 长期记忆 md 的格式由插件校验：禁止 `[0]` 级条目、每个 `##`/`###` 标题必须形如 `## [1-10] 标题`、长度不超过 `maxMemoryChars`；条目取舍与等级高低由 AI 判断。summary 是否与 md 重复由 AI 自主遵守提示，插件不做语义查重。
 
 ## 开发
 
@@ -88,8 +95,8 @@
 npm test
 ```
 
-- 单测（`test/core.test.mjs`）覆盖 `lib/core.js` 的纯逻辑：选项、模型匹配、压缩区间选择、摘要/记忆格式、命令解析、工作统计（排除插件提醒与宿主注入上下文、排除触发压缩的助手消息）。
-- 集成测试（`test/integration.mjs`）用假会话直接驱动 `lib/index.js`：工具压缩后旧消息被替换且摘要保留、记忆 md 写入并可读、压缩后回合结束不再重复提醒、新工作只提醒一次、第二次压缩不改写第一份检查点、`/flash1214 off|on` 与数据保留、重载后状态保持、模型限制可解开。它需要能解析 `@deepseek-ai` 包的环境（装好本插件的 DSH profile 的 `node_modules`，或用指向 DSH home `node_modules` 的符号链接）：
+- 单测（`test/core.test.mjs`）覆盖 `lib/core.js` 的纯逻辑：选项、模型匹配、压缩区间选择、摘要/记忆格式与等级校验、频率控制（`shouldRemindStep`）、命令解析、工作统计（排除插件提醒与宿主注入上下文、排除触发压缩的助手消息）。
+- 集成测试（`test/integration.mjs`）用假会话直接驱动 `lib/index.js`：工具压缩后旧消息被替换且摘要保留、`flash1214_memory` 读整份 md、`memory` 全量重写并校验 `[0]` 级被拒、压缩后回合结束不再重复提醒、新工作只提醒一次、第二次压缩不改写第一份检查点、`/flash1214 off|on` 与数据保留、重载后状态保持、模型限制可解开、旧版风格（无 modelSelection）仍可用。它需要能解析 `@deepseek-ai` 包的环境（装好本插件的 DSH profile 的 `node_modules`，或用指向 DSH home `node_modules` 的符号链接）：
   ```bash
   node test/integration.mjs
   ```

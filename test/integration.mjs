@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { apply } from '../lib/index.js';
 
 const FLASH = { provider: 'deepseek-account', model: 'deepseek-flash' };
+const toolNamed = (list, name) => list.find((entry) => entry.definition.name === name);
 
 function makeSession(id) {
   const events = new Map();
@@ -86,8 +87,8 @@ async function main() {
 
   const steered = [];
   const agent = { session, steer: async (message) => { steered.push(message); } };
-  const tool = registeredTools[0];
-  assert.equal(tool.definition.name, 'flash1214_compact');
+  const tool = toolNamed(registeredTools, 'flash1214_compact');
+  assert.ok(tool, 'compact tool registered');
 
   const result = await tool.definition.execute({ summary: '目标=测试；下一步=继续；坑=无' }, { agent });
   assert.equal(result.status, 'compressed');
@@ -101,6 +102,14 @@ async function main() {
   const checkpointSeq = session.surface.nodes.find((seq) => session.eventAt(seq).data?.source?.checkpoint === true);
   assert.ok(checkpointSeq !== undefined, 'checkpoint node is on the surface');
   assert.match(JSON.stringify(session.eventAt(checkpointSeq).data.content), /下一步=继续/);
+
+  // The memory read tool returns the md; the compact tool can rewrite the whole md with levels.
+  const memTool = toolNamed(registeredTools, 'flash1214_memory');
+  assert.ok(memTool, 'memory read tool registered');
+  const memRead = await memTool.definition.execute({}, { agent });
+  assert.equal(memRead.exists, true);
+  assert.match(memRead.content, /目标=测试/);
+  await assert.rejects(tool.definition.execute({ summary: 'x', memory: '## [0] 删除\n- x' }, { agent }), /0 级/);
 
   // The step finishes: the run_code tool result, then the next pre-step.
   session.add('tool/result', toolResult('call-2'));
@@ -134,12 +143,13 @@ async function main() {
   session.add('user/message', userText('本轮工作即将结束：提醒压缩', { kind: 'flash1214-compact', form: 'notice', reminder: 'turn-end' }));
   session.add('user/message', userText('本步完成：提醒', { kind: 'flash1214-compact', form: 'notice', reminder: 'step' }));
   session.add('assistant/message', assistant([toolCall('call-4', 'run_code')]));
-  const second = await tool.definition.execute({ summary: '第二轮摘要' }, { agent });
+  const second = await tool.definition.execute({ summary: '第二轮摘要', memory: '## [10] 绝不能忘\n- 第二轮目标\n\n## [4] 次要\n- 细节' }, { agent });
   assert.equal(second.status, 'compressed');
   assert.ok(session.surface.nodes.includes(checkpointSeq), 'the first checkpoint stays (no rewrite of the frozen prefix)');
   const checkpoints = session.surface.nodes.filter((seq) => session.eventAt(seq).data?.source?.checkpoint === true);
   assert.equal(checkpoints.length, 2, 'a new checkpoint is added in place of later history');
-  assert.match(readFileSync(memoryFile, 'utf8'), /第二轮摘要/);
+  assert.match(readFileSync(memoryFile, 'utf8'), /第二轮目标/);
+  assert.match(readFileSync(memoryFile, 'utf8'), /## \[10\] 绝不能忘/);
 
   // Runtime context names the memory file.
   const contextText = contexts[0].text({ agent, modelSelection: FLASH });
@@ -165,13 +175,13 @@ async function main() {
   command.handler({ agent, rawInput: 'off' });
   const reloaded = makeCtx();
   apply(reloaded.ctx, { dataDir, models: ['deepseek-flash'], restrictModels: true });
-  assert.equal(reloaded.registeredTools[0].options.when({ agent, modelSelection: FLASH }), false, 'the off state survives reload');
+  assert.equal(toolNamed(reloaded.registeredTools, 'flash1214_compact').options.when({ agent, modelSelection: FLASH }), false, 'the off state survives reload');
   assert.ok(existsSync(memoryFile), 'memory survives reload and off');
 
   // Unlocking the model restriction through config.
   const unlocked = makeCtx();
   apply(unlocked.ctx, { dataDir: mkdtempSync(join(tmpdir(), 'flash1214-')), restrictModels: false });
-  const unlockTool = unlocked.registeredTools[0];
+  const unlockTool = toolNamed(unlocked.registeredTools, 'flash1214_compact');
   assert.equal(unlockTool.options.when({ agent, modelSelection: { provider: 'x', model: 'other-model' } }), true);
 
   // DSH 0.2.0-rc.2 style: no modelSelection in the payload, no when-condition support.
@@ -183,7 +193,7 @@ async function main() {
   oldSession.add('assistant/message', { message: { content: [{ type: 'text', text: 'first step' }], source: { provider: 'deepseek-account', model: 'deepseek-flash' } } });
   oldSession.add('assistant/message', { message: { content: [toolCall('call-old', 'run_code')], source: { provider: 'deepseek-account', model: 'deepseek-flash' } } });
   const oldAgent = { session: oldSession, steer: async () => {} };
-  const oldTool = oldCtx.registeredTools[0];
+  const oldTool = toolNamed(oldCtx.registeredTools, 'flash1214_compact');
   const oldResult = await oldTool.definition.execute({ summary: '老宿主摘要' }, { agent: oldAgent });
   assert.equal(oldResult.status, 'compressed');
   oldSession.add('tool/result', toolResult('call-old'));

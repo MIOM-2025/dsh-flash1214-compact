@@ -140,6 +140,27 @@ test('the assistant message that triggered compaction is ignored', () => {
   assert.equal(laterWork.workKey, '7:tool');
 });
 
+test('step reminder frequency: not too soon, never too late', () => {
+  assert.equal(core.shouldRemindStep({ step: 5, lastCompactStep: 4, ratio: 0.1, thresholdRatio: 0.25, minStepsBetweenCompactions: 2 }), false);
+  assert.equal(core.shouldRemindStep({ step: 6, lastCompactStep: 4, ratio: 0.1, thresholdRatio: 0.25, minStepsBetweenCompactions: 2 }), true);
+  assert.equal(core.shouldRemindStep({ step: 5, lastCompactStep: 4, ratio: 0.3, thresholdRatio: 0.25, minStepsBetweenCompactions: 2 }), true);
+  assert.equal(core.shouldRemindStep({ step: 3, lastCompactStep: 0, ratio: null, thresholdRatio: 0.25, minStepsBetweenCompactions: 2 }), true);
+});
+
+test('memory validation enforces levels 1-10, rejects 0 and oversized md', () => {
+  assert.equal(core.validateMemory('## [10] 目标\n- 不能忘', 100), '');
+  assert.equal(core.validateMemory('## [1] minor\nx', 100), '');
+  assert.match(core.validateMemory('## [0] gone\nx', 100), /0 级/);
+  assert.match(core.validateMemory('## 无等级\nx', 100), /1-10/);
+  assert.match(core.validateMemory('## [10] a\n' + 'x'.repeat(120), 100), /过长/);
+});
+
+test('frequency and memory-size defaults', () => {
+  const opts = core.resolveOptions(undefined);
+  assert.equal(opts.minStepsBetweenCompactions, 2);
+  assert.equal(opts.maxMemoryChars, 8000);
+});
+
 test('reminders are short and actionable', () => {
   assert.match(core.buildStepReminderText(), /flash1214_compact/);
   assert.match(core.buildStepReminderText(0.31), /31%/);
